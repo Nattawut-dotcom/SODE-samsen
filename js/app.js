@@ -1,5 +1,5 @@
 import { CONFIG, DEPARTMENTS, PURPOSES, USER_TYPES, CATEGORIES, CONDITIONS, KINDS, DEFAULT_ITEMS, BUDGET_CATEGORIES, FUND_TYPES, BUDGET_PROJECTS } from "./config.js";
-import { store, isDemo, USERNAME_RE } from "./store.js";
+import { store, isDemo, USERNAME_RE, isUsernameEmail } from "./store.js";
 import {
   $, $$, esc, pad, ymd, parseYmd, today, addDays, daysBetween, thDate, thDateLong, thShort, money, num, fiscalYearOf, fiscalRange, fiscalLabel,
   mondayOf, typeLabel, shortType, catIcon, itemIcon, studentInfo, academicYearOf, academicRange, catOrder, LOAN_STATUS, ITEM_STATUS, isOverdue, loanState, ACTIVE, loanUnits, itemsText,
@@ -58,6 +58,15 @@ function openModal(title, html) {
   $("#modal-root").append(back);
   m.dismiss = dismiss;
   return m;
+}
+// แจ้งผู้ยืมว่าจะได้อีเมลแจ้งผล และอาจอยู่ในจดหมายขยะ
+function mailNote(u, compact) {
+  const to = u && u.email && !isUsernameEmail(u.email) ? `<b>${esc(u.email)}</b>` : "อีเมลของคุณ";
+  return `<div class="mail-note${compact ? " compact" : ""}"><span class="mn-ic" aria-hidden="true">📧</span><div>
+    ${compact ? `ผลการอนุมัติและการเตือนคืนจะส่งไปที่ ${to} — ถ้าไม่เห็นในกล่องจดหมาย <b>ให้ดูในจดหมายขยะ (Spam)</b>`
+      : `ระบบจะส่งอีเมลไปที่ ${to} เมื่อ<b>อนุมัติ / ไม่อนุมัติ</b> และ<b>เตือน 1 วันก่อนครบกำหนดคืน</b>
+    <p>อีเมลอาจเข้า<b>จดหมายขยะ (Spam)</b> — ถ้าไม่เห็นในกล่องจดหมาย ให้เปิดดูในจดหมายขยะ แล้วกด <b>“ไม่ใช่สแปม”</b> อีเมลฉบับต่อไปจะเข้ากล่องจดหมายตามปกติ</p>`}
+  </div></div>`;
 }
 function askText(title, label, okLabel) {
   return new Promise((res) => {
@@ -768,6 +777,7 @@ async function borrow(el, params) {
       <label class="f"><span>เบอร์โทรศัพท์ *</span><input class="inp" name="phone" required inputmode="tel" maxlength="20" value="${esc(u.phone)}" placeholder="08x-xxx-xxxx"></label>
       <label class="f"><span>ใช้สำหรับ *</span><select class="inp" name="purpose" required>${opts(PURPOSES, "", "เลือกวัตถุประสงค์")}</select></label>
       <label class="f full"><span>รายละเอียดเพิ่มเติม</span><textarea class="inp" name="note" rows="3" maxlength="600" placeholder="เช่น ใช้ถ่ายงานกีฬาสี"></textarea></label>
+      ${staff ? "" : `<div class="full">${mailNote(u)}</div>`}
       <div class="full form-actions"><a class="btn ghost" href="#/items">ยกเลิก</a><button class="btn" type="submit">${staff ? "บันทึกการยืม" : "ส่งคำขอยืม"}</button></div>
     </form></div></div>`;
   const f = $("#bf", el), selEl = $("#sel", el), kitEl = $("#kit", el), addEl = $("#add-item", el);
@@ -940,6 +950,7 @@ async function borrow(el, params) {
       if (!staff && !u.phone) { store.update("users", u.uid, { phone: v.phone.trim() }).catch(() => {}); u.phone = v.phone.trim(); }
       toast(staff ? "บันทึกการยืมแล้ว" : "ส่งคำขอยืมแล้ว รอการอนุมัติ");
       refreshPending();
+      if (!staff) state.justBorrowed = true; // หน้า "รายการของฉัน" จะแสดงกล่องแจ้งเรื่องอีเมล
       location.hash = staff ? "#/requests" : "#/my";
     } catch (err) { btn.disabled = false; fail(err); }
   };
@@ -960,9 +971,16 @@ async function my(el) {
   el.innerHTML = `<div class="wrap narrow"><div class="page-head head-row"><div><h1>รายการของฉัน</h1><p>ติดตามสถานะคำขอยืมและประวัติการยืมของคุณ</p></div><a class="btn" href="#/borrow">ยืมอุปกรณ์</a></div>
     <div class="section">
       ${rows.length ? "" : `<div class="empty">ยังไม่มีรายการยืม</div>`}
+      ${open.length ? `<div style="margin:0 0 18px">${mailNote(state.user, true)}</div>` : ""}
       ${open.length ? `<h2 style="font-size:19px;margin:0 0 12px">กำลังดำเนินการ</h2><div class="list">${open.map(card).join("")}</div>` : ""}
       ${done.length ? `<h2 style="font-size:19px;margin:32px 0 12px">ประวัติ</h2><div class="list">${done.map(card).join("")}</div>` : ""}
     </div></div>`;
+  if (state.justBorrowed) {
+    state.justBorrowed = false;
+    const m = openModal("ส่งคำขอยืมแล้ว", `<p style="margin:0 0 14px">คำขอของคุณส่งถึงพนักงานโสตแล้ว กำลังรอการอนุมัติ</p>${mailNote(state.user)}
+      <div class="form-actions" style="margin-top:18px"><button class="btn" data-ok>รับทราบ</button></div>`);
+    $("[data-ok]", m.el).onclick = m.dismiss;
+  }
   $$(".item", el).forEach((it) => {
     const l = rows.find((x) => x.id === it.dataset.id);
     $("[data-view]", it).onclick = () => showLoan(l, () => render());
