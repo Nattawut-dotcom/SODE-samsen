@@ -475,6 +475,19 @@ label.f small, legend small { color: var(--ink-3); }
 .di-body .ev-desc { white-space: pre-line; overflow: visible; color: var(--ink-2); }
 .di-body .ev-type { font-size: 11.5px; color: var(--ink-3); }
 .muted-p { color: var(--ink-3); font-size: 14px; }
+/* ห้อง (ตามป้ายกำกับสีของ Google Calendar) */
+.ev.gcal.room { background: color-mix(in srgb, var(--rc) 13%, #fff); color: #1d1d1f; box-shadow: inset 3px 0 0 var(--rc); }
+.ev.gcal.room.allday { background: var(--rc); color: var(--rt); box-shadow: none; }
+.ev-item[style*="--rc"] .ev-when { color: color-mix(in srgb, var(--rc) 70%, #000); }
+.ev-item[style*="--rc"] .ev-when.all { background: var(--rc); color: var(--rt); }
+.ev-item[style*="--rc"] { box-shadow: inset 3px 0 0 var(--rc); }
+.di-body .ev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.room-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.room-chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--rc); flex: none; }
+.bars .fill.rc { background: var(--rc); }
+@media (max-width: 640px) {
+  .ev.gcal.room, .ev.gcal.room.allday { background: var(--rc); box-shadow: none; }
+}
 
 /* ---------- หน้าข้อมูลภายนอก (เกี่ยวกับเรา) ---------- */
 .ab-hero { text-align: center; padding: 64px 0 56px; background: radial-gradient(1200px 420px at 50% -120px, #eaf3fe 0%, rgba(234, 243, 254, 0) 70%); }
