@@ -732,6 +732,12 @@ function usedNos(itemId, loans, from, to, excludeId) {
   }
   return used;
 }
+// ระยะเวลายืมสูงสุด (นับรวมวันที่ยืม)
+const MAX_DAYS = () => CONFIG.maxLoanDays || 5;
+const lastDue = (a) => addDays(a, MAX_DAYS() - 1);
+const tooLong = (a, b) => daysBetween(a, b) + 1 > MAX_DAYS();
+const tooLongMsg = () => `ยืมได้ไม่เกิน ${MAX_DAYS()} วันต่อครั้ง (นับรวมวันที่ยืม)`;
+
 async function borrow(el, params) {
   const u = state.user, staff = isStaff(), t = today();
   const [list, active] = await Promise.all([getItems(true), activeLoans()]);
@@ -750,7 +756,8 @@ async function borrow(el, params) {
       <label class="f full add-item"><span class="sr">เพิ่มอุปกรณ์</span><select class="inp" id="add-item"></select></label>
       <h2 class="full fh">2. วันและเวลา</h2>
       <label class="f"><span>วันที่ยืม *</span><input class="inp" type="date" name="borrowDate" required value="${d0}" ${staff ? "" : `min="${t}"`}></label>
-      <label class="f"><span>กำหนดคืน *</span><input class="inp" type="date" name="dueDate" required value="${d0}" min="${d0}"></label>
+      <label class="f"><span>กำหนดคืน * <small>(ไม่เกิน ${MAX_DAYS()} วัน)</small></span><input class="inp" type="date" name="dueDate" required value="${d0}" min="${d0}" max="${lastDue(d0)}"></label>
+      <p class="hint full" style="margin-top:-6px">📅 ${tooLongMsg()} เช่น ยืมวันจันทร์ ต้องคืนอย่างช้าวันศุกร์</p>
       ${timeFields()}
       <h2 class="full fh">3. ผู้ยืม</h2>
       ${staff ? `
@@ -879,7 +886,9 @@ async function borrow(el, params) {
   f.elements.borrowDate.onchange = () => {
     const a = f.elements.borrowDate.value;
     f.elements.dueDate.min = a;
+    f.elements.dueDate.max = lastDue(a);
     if (f.elements.dueDate.value < a) f.elements.dueDate.value = a;
+    if (f.elements.dueDate.value > lastDue(a)) f.elements.dueDate.value = lastDue(a);
     paint();
   };
   f.elements.dueDate.onchange = paint;
@@ -890,6 +899,7 @@ async function borrow(el, params) {
     if (!f.reportValidity()) return;
     const [a, b] = range();
     if (b < a) return toast("กำหนดคืนต้องไม่ก่อนวันที่ยืม", true);
+    if (tooLong(a, b)) return toast(tooLongMsg(), true);
     if (timeError(a, b, f)) return toast(timeError(a, b, f), true);
     const chosen = [...sel].filter(([, s]) => s.qty > 0);
     if (!chosen.length) return toast("กรุณาเลือกอุปกรณ์อย่างน้อย 1 รายการ", true);
@@ -1017,7 +1027,7 @@ async function editLoan(l) {
     const m = openModal("แก้ไขรายการยืม", `<form class="form" id="elf" novalidate>
         <div class="full who-card">${who(l)}</div>
         <label class="f"><span>วันที่ยืม *</span><input class="inp" type="date" name="borrowDate" required value="${esc(l.borrowDate)}"></label>
-        <label class="f"><span>กำหนดคืน *</span><input class="inp" type="date" name="dueDate" required value="${esc(l.dueDate)}"></label>
+        <label class="f"><span>กำหนดคืน * <small>(ไม่เกิน ${MAX_DAYS()} วัน)</small></span><input class="inp" type="date" name="dueDate" required value="${esc(l.dueDate)}" min="${esc(l.borrowDate)}" max="${lastDue(l.borrowDate)}"></label>
         ${timeFields(l)}
         <div class="full"><div class="el-h">อุปกรณ์</div><div id="el-lines"></div></div>
         ${ex.battery || ex.memory ? `<label class="f"><span>เบอร์แบตเตอรี่ (พิมพ์เอง)</span><input class="inp" name="exBattery" maxlength="40" value="${esc(ex.battery)}"></label>
@@ -1052,7 +1062,13 @@ async function editLoan(l) {
         $$("[data-no]", row).forEach((bn) => (bn.onclick = () => { const n = bn.dataset.no; x.nos.has(n) ? x.nos.delete(n) : x.nos.add(n); x.qty = x.nos.size; paint(); }));
       });
     };
-    f.elements.borrowDate.onchange = () => { if (f.elements.dueDate.value < f.elements.borrowDate.value) f.elements.dueDate.value = f.elements.borrowDate.value; paint(); };
+    f.elements.borrowDate.onchange = () => {
+      const a = f.elements.borrowDate.value;
+      f.elements.dueDate.min = a; f.elements.dueDate.max = lastDue(a);
+      if (f.elements.dueDate.value < a) f.elements.dueDate.value = a;
+      if (f.elements.dueDate.value > lastDue(a)) f.elements.dueDate.value = lastDue(a);
+      paint();
+    };
     f.elements.dueDate.onchange = paint;
     $("[data-x]", m.el).onclick = () => m.dismiss();
     paint();
@@ -1061,6 +1077,7 @@ async function editLoan(l) {
       if (!f.reportValidity()) return;
       const [a, b] = range();
       if (b < a) return toast("วันกำหนดคืนต้องไม่ก่อนวันที่ยืม", true);
+      if (tooLong(a, b)) return toast(tooLongMsg(), true);
       if (timeError(a, b, f)) return toast(timeError(a, b, f), true);
       const keep = lines.filter((x) => (x.nos.size || x.qty) > 0);
       if (!keep.length) return toast("ต้องมีอุปกรณ์อย่างน้อย 1 รายการ (ถ้าไม่ยืมแล้วให้ลบรายการแทน)", true);
