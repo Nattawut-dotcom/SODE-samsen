@@ -106,8 +106,8 @@ const dateRange = (l) => l.dueDate !== l.borrowDate
   ? `${thShort(l.borrowDate)}${tm(l.pickupTime)} – ${thShort(l.dueDate)}${tm(l.returnTime)}`
   : `${thShort(l.borrowDate)}${l.pickupTime || l.returnTime ? ` ${l.pickupTime || "?"}–${l.returnTime || "?"}` : ""}`;
 // ช่องเวลารับ/คืนของ (ใช้ทั้งหน้ายืมและหน้าแก้ไข)
-const timeFields = (p = {}) => `<label class="f"><span>เวลามารับของที่ห้องโสต *</span><input class="inp" type="time" name="pickupTime" required step="900" value="${esc(p.pickupTime || "")}"></label>
-      <label class="f"><span>เวลานำของมาคืน *</span><input class="inp" type="time" name="returnTime" required step="900" value="${esc(p.returnTime || "")}"></label>`;
+const timeFields = (p = {}) => `<label class="f"><span>เวลามารับของที่ห้องโสต *</span><input class="inp" type="time" name="pickupTime" required value="${esc(p.pickupTime || "")}"></label>
+      <label class="f"><span>เวลานำของมาคืน *</span><input class="inp" type="time" name="returnTime" required value="${esc(p.returnTime || "")}"></label>`;
 const timeError = (a, b, f) => (a === b && f.elements.returnTime.value <= f.elements.pickupTime.value ? "ยืม-คืนวันเดียวกัน เวลาคืนต้องหลังเวลามารับ" : "");
 const typeChips = (name, sel) => `<div class="chips">${Object.entries(USER_TYPES).map(([k, v]) => `<label class="chip"><input type="radio" name="${name}" value="${k}"${sel === k ? " checked" : ""} required><span>${v}</span></label>`).join("")}</div>`;
 
