@@ -1178,8 +1178,14 @@ async function requests(el) {
     else if (tab === "out") rows = out;
     else if (tab === "overdue") rows = over;
     else {
+      // เดือนนี้ = วันที่ยืมอยู่ในเดือน หรือมีการดำเนินการ (อนุมัติ/ไม่อนุมัติ/ยกเลิก/รับคืน) ในเดือน
       const from = month + "-01", to = ymd(new Date(+month.slice(0, 4), +month.slice(5), 0));
-      rows = (await store.query("loans", { range: ["borrowDate", from, to] }))
+      const t0 = parseYmd(from).getTime(), t1 = parseYmd(to).getTime() + 864e5 - 1;
+      const [byBorrow, byAction] = await Promise.all([
+        store.query("loans", { range: ["borrowDate", from, to] }),
+        store.query("loans", { range: ["updatedAt", t0, t1] }).catch(() => []),
+      ]);
+      rows = [...new Map([...byBorrow, ...byAction].map((l) => [l.id, l])).values()]
         .filter((l) => tab === "all" || (tab === "returned" ? l.status === "returned" : l.status === "rejected" || l.status === "cancelled"));
     }
     const TABS = [["pending", "รออนุมัติ", pend.length], ["out", "อนุมัติ", out.length], ["overdue", "เกินกำหนด", over.length], ["returned", "คืนแล้ว"], ["closed", "ไม่อนุมัติ/ยกเลิก"], ["all", "ทั้งหมด"]];
@@ -1188,7 +1194,7 @@ async function requests(el) {
       <div class="toolbar">
         <div class="seg">${[["", "ทุกคน"], ["teacher", "ครู"], ["student", "นักเรียน"]].map(([k, l]) => `<button data-type="${k}" class="${reqState.type === k ? "on" : ""}">${l}</button>`).join("")}</div>
         <input class="inp sm" type="search" id="rq-q" placeholder="ค้นหาผู้ยืมหรืออุปกรณ์" value="${esc(reqState.q)}" style="width:min(240px,100%)" aria-label="ค้นหา">
-        <span class="spacer"></span>${["pending", "out", "overdue"].includes(tab) ? "" : `<label class="clip">เดือน <input class="inp sm" type="month" value="${month}" id="rq-month"></label>`}</div>
+        <span class="spacer"></span>${["pending", "out", "overdue"].includes(tab) ? "" : `<label class="clip" title="แสดงรายการที่ยืมหรือมีการดำเนินการในเดือนนี้">เดือน <input class="inp sm" type="month" value="${month}" id="rq-month"></label>`}</div>
       <div id="rq-list"></div>`;
     const listEl = $("#rq-list", host);
     const paint = () => {
