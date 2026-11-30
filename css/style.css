@@ -742,3 +742,11 @@ label.f small, legend small { color: var(--ink-3); }
 .vz-explorer.mini .vz-folder { margin: 0 2cqw; font-size: 2.6cqw; }
 .vz-menu.ctx { margin: 1.6cqw 2cqw 0 6cqw; padding: .8cqw; font-size: 2.4cqw; box-shadow: 0 1.4cqw 4cqw rgba(0,0,0,.22); }
 .vz-arrow { align-self: center; font-size: 6cqw; color: #e2531d; font-weight: 700; }
+
+/* แจ้งผู้ยืมเรื่องอีเมลแจ้งผล (อาจอยู่ในจดหมายขยะ) */
+.mail-note { display: flex; gap: 12px; align-items: flex-start; background: #fff8e6; border: 1px solid #f1dc9c; color: #4a3a00; border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.55; text-align: left; }
+.mail-note .mn-ic { font-size: 20px; line-height: 1.2; flex: none; }
+.mail-note p { margin: 6px 0 0; }
+.mail-note b { color: #3a2d00; }
+.mail-note.compact { font-size: 13.5px; padding: 10px 12px; }
+.mail-note.compact .mn-ic { font-size: 17px; }
