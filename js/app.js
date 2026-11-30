@@ -63,8 +63,8 @@ function openModal(title, html) {
 function mailNote(u, compact) {
   const to = u && u.email && !isUsernameEmail(u.email) ? `<b>${esc(u.email)}</b>` : "อีเมลของคุณ";
   return `<div class="mail-note${compact ? " compact" : ""}"><span class="mn-ic" aria-hidden="true">📧</span><div>
-    ${compact ? `ผลการอนุมัติและการเตือนคืนจะส่งไปที่ ${to} — ถ้าไม่เห็นในกล่องจดหมาย <b>ให้ดูในจดหมายขยะ (Spam)</b>`
-      : `ระบบจะส่งอีเมลไปที่ ${to} เมื่อ<b>อนุมัติ / ไม่อนุมัติ</b> และ<b>เตือน 1 วันก่อนครบกำหนดคืน</b>
+    ${compact ? `ผลการอนุมัติจะส่งไปที่ ${to} <b>ภายใน 5 นาที</b>หลังพนักงานโสตกดอนุมัติ — ถ้าไม่เห็นในกล่องจดหมาย <b>ให้ดูในจดหมายขยะ (Spam)</b>`
+      : `ระบบจะส่งอีเมลไปที่ ${to} <b>ภายใน 5 นาที</b>หลังพนักงานโสต<b>อนุมัติ / ไม่อนุมัติ</b> และ<b>เตือน 1 วันก่อนครบกำหนดคืน</b>
     <p>อีเมลอาจเข้า<b>จดหมายขยะ (Spam)</b> — ถ้าไม่เห็นในกล่องจดหมาย ให้เปิดดูในจดหมายขยะ แล้วกด <b>“ไม่ใช่สแปม”</b> อีเมลฉบับต่อไปจะเข้ากล่องจดหมายตามปกติ</p>`}
   </div></div>`;
 }
@@ -950,7 +950,6 @@ async function borrow(el, params) {
       if (!staff && !u.phone) { store.update("users", u.uid, { phone: v.phone.trim() }).catch(() => {}); u.phone = v.phone.trim(); }
       toast(staff ? "บันทึกการยืมแล้ว" : "ส่งคำขอยืมแล้ว รอการอนุมัติ");
       refreshPending();
-      if (!staff) state.justBorrowed = true; // หน้า "รายการของฉัน" จะแสดงกล่องแจ้งเรื่องอีเมล
       location.hash = staff ? "#/requests" : "#/my";
     } catch (err) { btn.disabled = false; fail(err); }
   };
@@ -975,12 +974,6 @@ async function my(el) {
       ${open.length ? `<h2 style="font-size:19px;margin:0 0 12px">กำลังดำเนินการ</h2><div class="list">${open.map(card).join("")}</div>` : ""}
       ${done.length ? `<h2 style="font-size:19px;margin:32px 0 12px">ประวัติ</h2><div class="list">${done.map(card).join("")}</div>` : ""}
     </div></div>`;
-  if (state.justBorrowed) {
-    state.justBorrowed = false;
-    const m = openModal("ส่งคำขอยืมแล้ว", `<p style="margin:0 0 14px">คำขอของคุณส่งถึงพนักงานโสตแล้ว กำลังรอการอนุมัติ</p>${mailNote(state.user)}
-      <div class="form-actions" style="margin-top:18px"><button class="btn" data-ok>รับทราบ</button></div>`);
-    $("[data-ok]", m.el).onclick = m.dismiss;
-  }
   $$(".item", el).forEach((it) => {
     const l = rows.find((x) => x.id === it.dataset.id);
     $("[data-view]", it).onclick = () => showLoan(l, () => render());
