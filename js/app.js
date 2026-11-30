@@ -7,7 +7,7 @@ import {
 } from "./util.js";
 import { aboutPage } from "./about.js";
 import { manualsPage } from "./manuals.js";
-import { eventsPage, loadEvents, computeEventStats, eventType, eventTime, SLOT_NOTE } from "./events.js";
+import { eventsPage, loadEvents, computeEventStats, eventType, eventTime, SLOT_NOTE, roomOf, roomChip, roomColor, sortRooms } from "./events.js";
 import { exportEventReport, exportEventExcel, exportEventPdf, exportLoanReport, exportLoanExcel, exportLoanPdf, exportBudgetReport, exportBudgetExcel, exportBudgetPdf } from "./report.js";
 
 const state = { user: null, items: null, pending: 0, authMsg: "" };
@@ -1243,6 +1243,12 @@ function barList(map, unit = "ครั้ง", limit = 12) {
   const max = e[0][1];
   return `<div class="bars">${e.map(([k, v]) => `<div class="bar-row" data-tip="<b>${esc(k)}</b><br>${num(v)} ${unit}"><span class="lb">${esc(k)}</span><span class="track"><span class="fill" style="width:${(v / max) * 100}%"></span></span><span class="val">${num(v)}</span></div>`).join("")}</div>`;
 }
+function roomBars(s) {
+  const e = sortRooms(s.byRoom);
+  if (!e.length) return `<p style="color:var(--ink-3);font-size:14px;margin:0">ไม่มีข้อมูล</p>`;
+  const max = e[0][1], h = (x) => x.toLocaleString("th-TH", { maximumFractionDigits: 1 });
+  return `<div class="bars">${e.map(([k, v]) => { const hr = s.hoursByRoom.get(k) || 0; return `<div class="bar-row" style="grid-template-columns:minmax(90px,38%) 1fr 96px" data-tip="<b>${esc(k)}</b><br>${num(v)} งาน · ${h(hr)} ชม."><span class="lb"><span class="room-chip" style="--rc:${roomColor(k)}"><i></i>${esc(k)}</span></span><span class="track"><span class="fill rc" style="--rc:${roomColor(k)};width:${(v / max) * 100}%"></span></span><span class="val">${num(v)} <small style="color:var(--ink-3);font-weight:400">· ${h(hr)} ชม.</small></span></div>`; }).join("")}</div>`;
+}
 async function stats(el) {
   const KINDS = [["loan", "การยืมอุปกรณ์"], ["events", "งานและการใช้ห้อง"]];
   const HEADS = {
@@ -1346,15 +1352,15 @@ async function stats(el) {
       <div class="grid2">
         <div class="card"><h2>ประเภทงาน</h2><p class="sub">จัดกลุ่มอัตโนมัติจากชื่องาน</p>${barList(s.byType, "งาน")}</div>
         <div class="card"><h2>ช่วงเวลา</h2><p class="sub">ตามเวลาเริ่มงาน · ${SLOT_NOTE}</p>${barList(s.bySlot, "งาน")}</div>
-        <div class="card"><h2>สถานที่ / ห้อง</h2><p class="sub">จากช่อง "สถานที่" ในปฏิทิน</p>${s.hasLocation ? barList(s.byLocation, "งาน") : `<p class="muted-p" style="margin:0">ยังไม่มีงานที่ระบุสถานที่ — ใส่ชื่อห้องในช่อง "เพิ่มสถานที่" ของนัดหมายใน Google Calendar แล้วสถิติแยกตามห้องจะขึ้นที่นี่อัตโนมัติ</p>`}</div>
+        <div class="card"><h2>ห้อง / สถานที่</h2><p class="sub">ตามป้ายกำกับสีใน Google Calendar · จำนวนงานและชั่วโมง</p>${roomBars(s)}</div>
         <div class="card"><h2>วันในสัปดาห์</h2><p class="sub">จำนวนวัน-งาน</p>${barList(s.byWeekday, "งาน", 7)}</div>
         <div class="card"><h2>งานที่จัดบ่อย</h2><p class="sub">10 อันดับแรก</p>${barList(s.byTitle, "งาน", 10)}</div>
         <div class="card"><h2>สรุปรายเดือน</h2><p class="sub">จำนวนวัน-งานและชั่วโมง</p>
           ${s.byMonth.size ? `<table class="t"><thead><tr><th>เดือน</th><th class="num">งาน</th><th class="num">ชั่วโมง</th></tr></thead><tbody>${[...s.byMonth.keys()].sort().map((k) => `<tr><td>${parseYmd(k + "-01").toLocaleDateString("th-TH", { month: "long", year: "numeric" })}</td><td class="num">${num(s.byMonth.get(k))}</td><td class="num">${hrs(s.hoursByMonth.get(k) || 0)}</td></tr>`).join("")}</tbody></table>` : `<p style="color:var(--ink-3);font-size:14px;margin:0">ไม่มีข้อมูล</p>`}</div>
       </div>
       <div class="card" style="margin-top:16px"><h2>รายการงาน</h2><p class="sub">${num(rows.length)} รายการ</p>
-        ${rows.length ? `<div class="table-wrap flat"><table class="t"><thead><tr><th>วันที่</th><th>เวลา</th><th>ชื่องาน</th><th>ประเภท</th></tr></thead><tbody>
-          ${rows.map((e) => `<tr><td style="white-space:nowrap">${thDate(e.date)}</td><td style="white-space:nowrap">${eventTime(e)}</td><td><b>${esc(e.title)}</b>${e.location ? `<div class="muted">📍 ${esc(e.location)}</div>` : ""}</td><td class="muted">${esc(eventType(e.title))}</td></tr>`).join("")}
+        ${rows.length ? `<div class="table-wrap flat"><table class="t"><thead><tr><th>วันที่</th><th>เวลา</th><th>ชื่องาน</th><th>ห้อง / ประเภท</th></tr></thead><tbody>
+          ${rows.map((e) => `<tr><td style="white-space:nowrap">${thDate(e.date)}</td><td style="white-space:nowrap">${eventTime(e)}</td><td><b>${esc(e.title)}</b>${e.location ? `<div class="muted">📍 ${esc(e.location)}</div>` : ""}</td><td>${roomChip(e)}<div class="muted">${esc(eventType(e.title))}</div></td></tr>`).join("")}
         </tbody></table></div>` : `<p style="color:var(--ink-3);font-size:14px;margin:0">ไม่มีข้อมูล</p>`}</div>`;
     $$("[data-p]", host).forEach((b) => (b.onclick = () => { statState.preset = b.dataset.p; draw().catch(fail); }));
     const custom = () => {
@@ -1369,7 +1375,7 @@ async function stats(el) {
     const exp = { word: exportEventReport, excel: exportEventExcel, pdf: exportEventPdf };
     $$("[data-exp]", host).forEach((b) => (b.onclick = async () => {
       b.disabled = true; const t = b.textContent; b.textContent = "กำลังสร้าง…";
-      try { await exp[b.dataset.exp]({ from, to, rows, stats: s, periodLabel, typeOf: eventType }); toast(`ดาวน์โหลดรายงาน ${t} แล้ว`); }
+      try { await exp[b.dataset.exp]({ from, to, rows, stats: s, periodLabel, typeOf: eventType, roomOf, sortRooms }); toast(`ดาวน์โหลดรายงาน ${t} แล้ว`); }
       catch (e) { fail(e); } finally { b.disabled = false; b.textContent = t; }
     }));
   }

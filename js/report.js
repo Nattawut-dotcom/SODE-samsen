@@ -290,7 +290,7 @@ async function pdfFromModel(m) {
 // ------------------------------------------------------------
 //  รายงานสถิติงานและการใช้ห้อง (จากปฏิทินงานโสตฯ) — Word / Excel / PDF ฟอนต์ TH SarabunPSK
 // ------------------------------------------------------------
-function eventModel({ from, to, rows, stats: s, periodLabel = "", typeOf }) {
+function eventModel({ from, to, rows, stats: s, periodLabel = "", typeOf, roomOf, sortRooms }) {
   const longD = (d) => thDate(d, { day: "numeric", month: "long", year: "numeric" });
   const hrs = (h) => h.toLocaleString("th-TH", { maximumFractionDigits: 1 });
   const head = [
@@ -310,14 +310,18 @@ function eventModel({ from, to, rows, stats: s, periodLabel = "", typeOf }) {
   tables.push({ title: `ตารางที่ ${++no} จำนวนงานรายเดือน`, cols: [["เดือน", 56], ["จำนวน (ครั้ง)", 22, "center"], ["ชั่วโมง", 22, "center"]],
     rows: [...s.byMonth.keys()].sort().map((k) => [monthLabel(k), num(s.byMonth.get(k)), hrs(s.hoursByMonth.get(k) || 0)]),
     foot: ["รวม", num(s.occurrences), hrs(s.hours)] });
+  if (s.byRoom && s.byRoom.size) tables.push({ title: `ตารางที่ ${++no} จำนวนงานจำแนกตามห้อง / สถานที่`,
+    cols: [["ที่", 8, "center"], ["ห้อง / สถานที่", 44], ["จำนวน (งาน)", 16, "center"], ["ร้อยละ", 14, "center"], ["ชั่วโมง", 18, "center"]],
+    rows: (sortRooms ? sortRooms(s.byRoom) : sorted(s.byRoom)).map(([k, v], i) => [i + 1, k, num(v), pct(v, s.events), hrs(s.hoursByRoom.get(k) || 0)]),
+    foot: ["", "รวม", num(s.events), "100.0", hrs(s.hours)] });
   countTable("จำนวนงานจำแนกตามประเภทงาน", sorted(s.byType), "ประเภทงาน", s.events);
   countTable("จำนวนงานจำแนกตามช่วงเวลา", sorted(s.bySlot), "ช่วงเวลา", s.events);
   if (s.hasLocation) countTable("จำนวนงานจำแนกตามสถานที่", sorted(s.byLocation), "สถานที่", s.events);
   countTable("งานที่จัดบ่อย (10 อันดับแรก)", sorted(s.byTitle).slice(0, 10), "ชื่องาน", s.events);
   const sd = (d) => thDate(d, { day: "numeric", month: "short", year: "2-digit" });
   tables.push({ title: `ตารางที่ ${++no} รายละเอียดงาน`, small: true, detail: true,
-    cols: [["ที่", 6, "center"], ["วันที่", 14], ["เวลา", 14, "center"], ["ชื่องาน", 44], ["ประเภท / สถานที่", 22]],
-    rows: rows.map((e, i) => [i + 1, sd(e.date), e.allDay ? "ทั้งวัน" : `${e.start}–${e.end}`, e.title, [typeOf(e.title), e.location].filter(Boolean).join("\n")]) });
+    cols: [["ที่", 6, "center"], ["วันที่", 14], ["เวลา", 14, "center"], ["ชื่องาน", 40], ["ห้อง / ประเภท", 26]],
+    rows: rows.map((e, i) => [i + 1, sd(e.date), e.allDay ? "ทั้งวัน" : `${e.start}–${e.end}`, e.title, [roomOf ? roomOf(e).name : "", typeOf(e.title), e.location].filter(Boolean).join("\n")]) });
   const sign = [
     { text: "ลงชื่อ ............................................................ ผู้รายงาน", align: "right", before: 24 },
     { text: "(............................................................)          ", align: "right" },

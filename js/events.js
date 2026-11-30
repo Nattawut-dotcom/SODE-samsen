@@ -19,6 +19,29 @@ export const EVENT_TYPES = [
   ["การเรียนการสอน / สอบ", /วิชา|สอน|สอบ|(?<!โรง)เรียน|ติว|ประเมิน|สัมภาษณ์|แนะแนว|TCAS|PRETEST|พสวท|ภาษา|โครงงาน|พิจารณาทุน|[ก-ฮ]\d{5}|(^|\s)\d\/\d/i],
   ["กีฬา / การแสดง / กิจกรรม", /กีฬา|แสดง|เชียร์|ชุมนุม|กิจกรรม|กระทง|คอนเสิร์ต|นิทรรศ|ตรวจสุขภาพ|สัปดาห์|โบว์ลิ|day ?camp/i],
 ];
+// ห้อง/สถานที่ — ทีมงานโสตฯ ใช้ "ป้ายกำกับ" (สี) ของ Google Calendar แทนห้อง
+// labels = eventLabelId ของป้ายใน Google Calendar · colors = colorId สำรอง (กรณีลงสีแต่ไม่มีป้าย)
+// เพิ่ม/แก้ห้อง: รัน colorReport ใน Apps Script (บัญชี audiosamsen@) เพื่อดูรหัสป้ายใหม่ แล้วเพิ่มที่นี่
+export const ROOMS = [
+  { name: "ห้องทวีวิชา", color: "#d50000", labels: ["b3e7b240-31e0-4a9d-8f99-5855affb49f3"], colors: ["11"] },
+  { name: "ห้องแพรวชมพู", color: "#7986cb", labels: ["cb9cba9f-fb07-42eb-9da9-fe96b4f79404"], colors: ["1"] },
+  { name: "ห้องบัวชมพู", color: "#a79b8e", labels: ["ef3b6c25-12ab-4414-bd09-409ce3f1b7b8"], colors: [] },
+  { name: "อาคารอเนกประสงค์", color: "#f6bf26", text: "#3d2e00", labels: ["7b8d4497-fa8a-4828-bcab-5e542ba248ba"], colors: ["5"] },
+  { name: "กิจกรรมโรงเรียน", color: "#8e24aa", labels: ["13a37188-ad8f-403e-971d-0e24f92d386b"], colors: ["3"] },
+  { name: "กิจกรรมนอกโรงเรียน", color: "#f4511e", labels: ["7967f579-a646-4219-9250-a75deab5df0e"], colors: ["2"] },
+];
+export const NO_ROOM = { name: "ไม่ระบุห้อง", color: "#9aa0a6" };
+export const OTHER_ROOM = { name: "อื่น ๆ", color: "#616161" };
+export const roomOf = (e) =>
+  (e.label && ROOMS.find((r) => r.labels.includes(e.label))) ||
+  (e.color && ROOMS.find((r) => r.colors.includes(String(e.color)))) ||
+  (e.label || e.color ? OTHER_ROOM : NO_ROOM);
+export const roomStyle = (e) => { const r = roomOf(e); return `--rc:${r.color};--rt:${r.text || "#fff"}`; };
+export const roomChip = (e) => { const r = roomOf(e); return `<span class="room-chip" style="--rc:${r.color}"><i></i>${esc(r.name)}</span>`; };
+const ROOM_ORDER = [...ROOMS, OTHER_ROOM, NO_ROOM].map((r) => r.name);
+export const roomColor = (name) => ([...ROOMS, OTHER_ROOM, NO_ROOM].find((r) => r.name === name) || NO_ROOM).color;
+export const sortRooms = (m) => [...m.entries()].sort((a, b) => b[1] - a[1] || ROOM_ORDER.indexOf(a[0]) - ROOM_ORDER.indexOf(b[0]));
+
 export const eventType = (title) => (EVENT_TYPES.find(([, re]) => re.test(title || "")) || ["อื่น ๆ"])[0];
 export const SLOT_NOTE = "เช้า ก่อน 12:00 · พักกลางวัน 12:00–13:00 · บ่าย 13:00–16:30 · หลังเลิกเรียน 16:30 ขึ้นไป";
 const SLOTS = ["ทั้งวัน", "ช่วงเช้า", "พักกลางวัน", "ช่วงบ่าย", "หลังเลิกเรียน"];
@@ -40,6 +63,7 @@ export function computeEventStats(rows) {
     occurrences: rows.length, events: 0, allDayEvents: 0, timed: 0, hours: 0, days: new Set(rows.map((e) => e.date)).size,
     byType: tally(), bySlot: tally(), byWeekday: tally(), byLocation: tally(), byTitle: tally(),
     byDay: tally(), byWeek: tally(), byMonth: tally(), hoursByMonth: tally(), hasLocation: false,
+    byRoom: tally(), hoursByRoom: tally(),
   };
   const seen = new Set();
   for (const e of rows) {
@@ -49,12 +73,13 @@ export function computeEventStats(rows) {
     inc(s.byWeekday, DOW_FULL[parseYmd(e.date).getDay()]);
     if (!e.allDay) {
       const h = Math.max(0, toMin(e.end) - toMin(e.start)) / 60;
-      s.hours += h; s.timed++; inc(s.hoursByMonth, e.date.slice(0, 7), h);
+      s.hours += h; s.timed++; inc(s.hoursByMonth, e.date.slice(0, 7), h); inc(s.hoursByRoom, roomOf(e).name, h);
     }
     if (!first) continue; // ด้านล่างนับต่องาน (งานหลายวันนับครั้งเดียว)
     s.events++;
     if (e.allDay) s.allDayEvents++;
     inc(s.byType, eventType(e.title));
+    inc(s.byRoom, roomOf(e).name);
     inc(s.bySlot, slotOf(e));
     if (e.location) { s.hasLocation = true; inc(s.byLocation, e.location.trim()); }
     inc(s.byTitle, (e.title || "").replace(/\s+/g, " ").trim());
@@ -95,10 +120,11 @@ export async function eventsPage(el, { fail }) {
       const d = addDays(from, i), list = by[d] || [], inMonth = parseYmd(d).getMonth() === m - 1;
       html += `<button class="day${inMonth ? "" : " out"}${d === t ? " today" : ""}${d === evState.sel ? " sel" : ""}" data-d="${d}" aria-label="${thDate(d)} มีงาน ${list.length} รายการ">
         <span class="dn">${parseYmd(d).getDate()}</span>
-        ${list.slice(0, 3).map((e) => `<span class="ev gcal${e.allDay ? " allday" : ""}">${e.allDay ? "" : `<b class="ev-t">${e.start}</b> `}${esc(e.title)}</span>`).join("")}
+        ${list.slice(0, 3).map((e) => `<span class="ev gcal room${e.allDay ? " allday" : ""}" style="${roomStyle(e)}">${e.allDay ? "" : `<b class="ev-t">${e.start}</b> `}${esc(e.title)}</span>`).join("")}
         ${list.length > 3 ? `<span class="ev-more">อีก ${list.length - 3} รายการ</span>` : ""}</button>`;
     }
-    host.innerHTML = html + `</div><div class="legend"><span><i class="lg gcal"></i>งานที่มีเวลา</span><span><i class="lg gcal-all"></i>งานทั้งวัน</span><span>แตะที่วันเพื่อดูรายละเอียด</span></div>`;
+    host.innerHTML = html + `</div><div class="legend">${[...ROOMS, NO_ROOM].map((r) => `<span><i style="background:${r.color}"></i>${esc(r.name)}</span>`).join("")}</div>
+      <p class="clip" style="margin:8px 0 0">แถบทึบ = งานทั้งวัน · แตะที่วันเพื่อดูรายละเอียด</p>`;
     const step = (n) => { const x = new Date(y, m - 1 + n, 1); evState.month = ymd(x).slice(0, 7); draw().catch(fail); };
     $("[data-prev]", host).onclick = () => step(-1);
     $("[data-next]", host).onclick = () => step(1);
@@ -115,11 +141,11 @@ export async function eventsPage(el, { fail }) {
     dayHost.innerHTML = `<div class="cal-head"><div><h2>งานประจำวัน</h2><p class="sub" style="margin:2px 0 0">${thDateLong(d)}</p></div>
         <input class="inp sm" type="date" value="${d}" aria-label="เลือกวันที่" id="ev-pick"></div>
       ${list.length ? `<p class="clip" style="margin:0 0 10px">${list.length} รายการ</p><div class="day-list">${list.map((e) => `
-        <div class="day-item static ev-item"><span class="ev-when${e.allDay ? " all" : ""}">${e.allDay ? "ทั้งวัน" : `${e.start}<small>${e.end}</small>`}</span>
+        <div class="day-item static ev-item" style="${roomStyle(e)}"><span class="ev-when${e.allDay ? " all" : ""}">${e.allDay ? "ทั้งวัน" : `${e.start}<small>${e.end}</small>`}</span>
           <span class="di-body"><b>${esc(e.title)}</b>
             ${e.location ? `<span>📍 ${esc(e.location)}</span>` : ""}
             ${e.description ? `<span class="ev-desc">${esc(e.description)}</span>` : ""}
-            <span class="ev-type">${esc(eventType(e.title))}</span></span></div>`).join("")}</div>`
+            <span class="ev-meta">${roomChip(e)}<span class="ev-type">${esc(eventType(e.title))}</span></span></span></div>`).join("")}</div>`
         : `<div class="empty" style="padding:36px 8px">ไม่มีงานในวันนี้</div>`}`;
     $("#ev-pick", dayHost).onchange = (e) => {
       if (!e.target.value) return;
