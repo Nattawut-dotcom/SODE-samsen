@@ -766,29 +766,23 @@ label.f small, legend small { color: var(--ink-3); }
 .plan-total { font-size: 15px; text-align: right; }
 @media (max-width: 600px) { .plan-form .pf-act { flex-wrap: wrap; margin-left: 8px; } .plan-form .pf-amt { width: calc(100% - 50px); } }
 
-/* กราฟแท่งงบประมาณ (ใช้ไป / คงเหลือ) */
-.bchart { margin: 16px 0 18px; display: grid; gap: 10px; }
-.bchart-row { display: grid; grid-template-columns: minmax(120px, 34%) 1fr 132px; gap: 14px; align-items: center; cursor: default; }
-.bchart-row .bc-lb { font-size: 13.5px; color: var(--ink); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.bchart-row .bc-track { display: flex; gap: 2px; height: 14px; }
-.bchart-row.total .bc-lb { font-weight: 600; }
-.bchart-row.total .bc-track { height: 20px; }
-.bseg { display: block; height: 100%; min-width: 2px; }
-.bseg:first-child { border-radius: 4px 0 0 4px; }
-.bseg:last-child { border-radius: 0 4px 4px 0; }
-.bseg:only-child { border-radius: 4px; }
-.bseg.used { background: #0071e3; }
-.bseg.rest { background: #bcd7f7; }
-.bseg.over { background: #d93025; }
-.bchart-row .bc-val { font-size: 13px; color: var(--ink-2); display: grid; line-height: 1.25; text-align: right; font-variant-numeric: tabular-nums; }
-.bchart-row .bc-val b { color: var(--ink); font-size: 14px; }
-.bchart-row .bc-val small { color: var(--ink-3); font-size: 12px; }
-.bchart-row:hover .bc-track { filter: brightness(0.95); }
-.bchart-sep { height: 1px; background: var(--line-soft); margin: 2px 0; }
-.bc-legend { margin-top: 4px; }
-.bc-legend i.lg-used { background: #0071e3; } .bc-legend i.lg-rest { background: #bcd7f7; } .bc-legend i.lg-over { background: #d93025; }
-@media (max-width: 600px) {
-  .bchart-row { grid-template-columns: 1fr auto; gap: 4px 10px; }
-  .bchart-row .bc-lb { grid-column: 1 / -1; }
-  .bchart-row .bc-track { grid-column: 1; }
-}
+/* กราฟแท่งงบประมาณ: แท่งเดียว แยกสีตามกิจกรรม */
+.bchart { margin: 18px 0 20px; }
+.bc-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--ink-2); margin-bottom: 8px; }
+.bc-head b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.bc-head b.neg { color: var(--red); }
+.bc-track.one { display: flex; gap: 2px; height: 28px; }
+.bc-track.one .bseg { display: block; height: 100%; min-width: 3px; cursor: default; transition: filter .15s; }
+.bc-track.one .bseg:first-child { border-radius: 6px 0 0 6px; }
+.bc-track.one .bseg:last-child { border-radius: 0 6px 6px 0; }
+.bc-track.one .bseg:only-child { border-radius: 6px; }
+.bc-track.one .bseg:hover { filter: brightness(0.9); }
+.bseg.rest, .bc-key i.rest { background: #e3e3e8; }
+.bc-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.bc-keys { display: grid; gap: 8px; margin-top: 14px; }
+.bc-key { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: baseline; font-size: 13.5px; }
+.bc-key i { width: 12px; height: 12px; border-radius: 3px; display: block; transform: translateY(1px); }
+.bc-key .nm { color: var(--ink); }
+.bc-key .am { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; text-align: right; }
+.bc-key .am small { color: var(--ink-3); font-weight: 400; font-size: 12px; }
+@media (max-width: 600px) { .bc-key { grid-template-columns: 12px 1fr; } .bc-key .am { grid-column: 2; text-align: left; } }
