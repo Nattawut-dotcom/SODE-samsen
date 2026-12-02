@@ -86,6 +86,10 @@ service cloud.firestore {
     match /budget/{id} {
       allow read, write: if isStaff();
     }
+    // งบประมาณที่ได้รับต่อปีงบประมาณ (ตั้งไว้ + ชื่อโครงการ/กิจกรรม)
+    match /budgetPlans/{fy} {
+      allow read, write: if isStaff();
+    }
     match /files/{id} {
       allow read, write: if isStaff();
       match /chunks/{n} {
