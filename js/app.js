@@ -1498,26 +1498,23 @@ export function planSummary(plan, rows) {
   const sum = (k) => all.reduce((s, a) => s + a[k], 0);
   return { fy: plan.fiscalYear, isDefault: !!plan.isDefault, projects, outside, allocated: sum("allocated"), used: sum("used"), remain: sum("allocated") - sum("used") };
 }
-// กราฟแท่ง: ความยาวแท่ง = งบตั้งไว้ (เทียบกับกิจกรรมที่งบสูงสุด) แบ่งเป็นใช้ไป / คงเหลือ
+// กราฟแท่งเดียว: ทั้งแท่ง = งบตั้งไว้รวม · แต่ละสี = งบที่แต่ละกิจกรรมใช้ไป · ส่วนสีเทา = คงเหลือ
+const PLAN_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
 function planChart(ps) {
-  const acts = [...ps.projects.flatMap((p) => p.activities), ...ps.outside].filter((a) => a.allocated || a.used);
-  if (!acts.length) return "";
-  const max = Math.max(...acts.map((a) => Math.max(a.allocated, a.used)), 1);
-  const pct = (a) => (a.allocated ? (a.used / a.allocated) * 100 : 100);
-  const tip = (a) => `<b>${esc(a.name)}</b><br>งบตั้งไว้ ${money(a.allocated)} บาท<br>ใช้ไป ${money(a.used)} บาท (${pct(a).toFixed(1)}%)<br>${a.remain < 0 ? `เกินงบ ${money(-a.remain)}` : `คงเหลือ ${money(a.remain)}`} บาท`;
-  const segs = (a, scale) => {
-    const over = a.remain < 0, used = Math.min(a.used, a.allocated || a.used);
-    return `${used > 0 ? `<span class="bseg used" style="width:${(used / scale) * 100}%"></span>` : ""}${!over && a.remain > 0 ? `<span class="bseg rest" style="width:${(a.remain / scale) * 100}%"></span>` : ""}${over ? `<span class="bseg over" style="width:${(-a.remain / scale) * 100}%"></span>` : ""}`;
-  };
-  const row = (a, scale, cls = "") => `<div class="bchart-row${cls}" data-tip="${esc(tip(a))}"><div class="bc-lb">${esc(a.name)}</div>
-      <div class="bc-track">${segs(a, scale)}</div>
-      <div class="bc-val"><b>${pct(a) >= 100 || pct(a) <= 0 ? pct(a).toFixed(0) : Math.max(1, Math.min(99, Math.floor(pct(a))))}%</b><small>${a.remain < 0 ? `เกิน ${money(-a.remain)}` : `เหลือ ${money(a.remain)}`}</small></div></div>`;
-  const total = { name: "งบทั้งหมด", allocated: ps.allocated, used: ps.used, remain: ps.remain };
-  return `<div class="bchart" role="img" aria-label="กราฟงบใช้ไปและคงเหลือของแต่ละกิจกรรม">
-      ${row(total, Math.max(total.allocated, total.used, 1), " total")}
-      <div class="bchart-sep"></div>
-      ${acts.map((a) => row(a, max)).join("")}
-      <div class="legend bc-legend"><span><i class="lg-used"></i>ใช้ไป</span><span><i class="lg-rest"></i>คงเหลือ</span>${acts.some((a) => a.remain < 0) ? `<span><i class="lg-over"></i>เกินงบ</span>` : ""}<span class="muted">ความยาวแท่ง = งบตั้งไว้ · ชี้ที่แท่งเพื่อดูตัวเลข</span></div>
+  const acts = [...ps.projects.flatMap((p) => p.activities), ...ps.outside];
+  if (!acts.length || (!ps.allocated && !ps.used)) return "";
+  const scale = Math.max(ps.allocated, ps.used, 1);
+  const pctOf = (v) => (v / scale) * 100;
+  const pct1 = (v, base) => (base ? (v / base) * 100 : 0).toLocaleString("th-TH", { maximumFractionDigits: 1 });
+  const color = (i) => PLAN_COLORS[i % PLAN_COLORS.length];
+  const segs = acts.map((a, i) => a.used > 0 ? `<span class="bseg" style="width:${pctOf(a.used)}%;background:${color(i)}" data-tip="${esc(`<b>${esc(a.name)}</b><br>ใช้ไป ${money(a.used)} บาท<br>${pct1(a.used, a.allocated)}% ของงบกิจกรรมนี้ (${money(a.allocated)})`)}"></span>` : "").join("");
+  const rest = ps.remain > 0 ? `<span class="bseg rest" style="width:${pctOf(ps.remain)}%" data-tip="${esc(`<b>คงเหลือ</b><br>${money(ps.remain)} บาท (${pct1(ps.remain, ps.allocated)}%)`)}"></span>` : "";
+  return `<div class="bchart" role="img" aria-label="กราฟงบประมาณ ใช้ไป ${money(ps.used)} บาท จากงบตั้งไว้ ${money(ps.allocated)} บาท">
+      <div class="bc-head"><span>ใช้ไป <b>${money(ps.used)}</b> บาท (${pct1(ps.used, ps.allocated)}%)</span><span>${ps.remain < 0 ? `เกินงบ <b class="neg">${money(-ps.remain)}</b>` : `คงเหลือ <b>${money(ps.remain)}</b>`} บาท</span></div>
+      <div class="bc-track one">${segs}${rest}</div>
+      <div class="bc-scale"><span>0</span><span>งบตั้งไว้ ${money(ps.allocated)} บาท</span></div>
+      <div class="bc-keys">${acts.map((a, i) => `<div class="bc-key"><i style="background:${color(i)}"></i><span class="nm">${esc(a.name)}</span><span class="am">${money(a.used)} <small>/ ${money(a.allocated)} · ${pct1(a.used, a.allocated)}%</small></span></div>`).join("")}
+        ${ps.remain > 0 ? `<div class="bc-key"><i class="rest"></i><span class="nm">คงเหลือ</span><span class="am">${money(ps.remain)}</span></div>` : ""}</div>
     </div>`;
 }
 function planCard(ps, fy) {
@@ -1526,7 +1523,7 @@ function planCard(ps, fy) {
     <td class="num">${money(a.allocated)}</td><td class="num">${money(a.used)}</td><td class="num${a.remain < 0 ? " neg" : " pos"}">${money(a.remain)}</td></tr>`;
   const empty = ps.isDefault && !ps.allocated;
   return `<div class="card plan-card" style="margin-bottom:16px"><div class="cal-head"><div><h2>งบประมาณที่ได้รับ ปีงบประมาณ ${fy}</h2>
-      <p class="sub" style="margin:2px 0 0">${empty ? `ยังไม่ได้ตั้งงบประมาณของปีนี้ — กด “ตั้งงบ / แก้ไขชื่อ” เพื่อกรอกงบที่ได้รับของแต่ละกิจกรรม` : `งบตั้งไว้ ${money(ps.allocated)} · ใช้ไป ${money(ps.used)} · คงเหลือ ${money(ps.remain)} บาท`}</p></div>
+      ${empty ? `<p class="sub" style="margin:2px 0 0">ยังไม่ได้ตั้งงบประมาณของปีนี้ — กด “ตั้งงบ / แก้ไขชื่อ” เพื่อกรอกงบที่ได้รับของแต่ละกิจกรรม</p>` : ""}</div>
       <button class="btn ghost sm" id="b-plan">ตั้งงบ / แก้ไขชื่อ</button></div>
     ${empty ? "" : planChart(ps)}
     <div class="table-wrap flat"><table class="t"><thead><tr><th>ที่</th><th>ชื่อกิจกรรม</th><th class="num">งบตั้งไว้</th><th class="num">งบใช้ไป</th><th class="num">งบคงเหลือ</th></tr></thead><tbody>
