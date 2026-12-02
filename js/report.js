@@ -334,10 +334,18 @@ export const exportEventReport = (a) => wordFromModel(eventModel(a));
 export const exportEventExcel = (a) => excelFromModel(eventModel(a));
 export const exportEventPdf = (a) => pdfFromModel(eventModel(a));
 
+// แถวสรุปงบประมาณที่ได้รับ: [ที่, กิจกรรม, งบตั้งไว้, ใช้ไป, คงเหลือ]
+function planRows(plan) {
+  if (!plan) return null;
+  const acts = [...plan.projects.flatMap((p) => p.activities), ...(plan.outside || [])];
+  if (!acts.length) return null;
+  return { rows: acts.map((a, i) => [i + 1, a.name, a.allocated, a.used, a.remain]), total: ["", "รวม", plan.allocated, plan.used, plan.remain] };
+}
+
 // ------------------------------------------------------------
 //  แบบบันทึกการใช้งบประมาณ (ตามแบบฟอร์มของงาน)
 // ------------------------------------------------------------
-export async function exportBudgetReport({ fy, rows, groups }) {
+export async function exportBudgetReport({ fy, rows, groups, plan }) {
   const { P, cell, row, table, doc } = kit(PSK.name);
   const S = 24;
   const hc = (t, o = {}) => cell(t, { bold: true, align: "center", shade: H, size: S, ...o });
@@ -376,13 +384,20 @@ export async function exportBudgetReport({ fy, rows, groups }) {
     P(`${CONFIG.schoolName} (${fiscalLabel(fy)})`, { align: "center", size: 28, after: 160 }),
     table([...head, ...body]),
     P(`รวมใช้จ่ายทั้งสิ้น ${money(total)} บาท จำนวน ${rows.length} รายการ`, { bold: true, before: 200 }),
+    ...(() => {
+      const pr = planRows(plan);
+      if (!pr) return [];
+      const ph = row([hc("ที่", { w: 6 }), hc("กิจกรรม", { w: 52 }), hc("งบตั้งไว้", { w: 14 }), hc("งบใช้ไป", { w: 14 }), hc("งบคงเหลือ", { w: 14 })], true);
+      const line = (r, b) => row(r.map((v, i) => cell(i >= 2 ? money(v) : v, { align: i === 1 ? "left" : i === 0 ? "center" : "right", size: S, bold: b })));
+      return [P(`สรุปงบประมาณที่ได้รับ ปีงบประมาณ ${fy}`, { bold: true, before: 240, after: 80 }), table([ph, ...pr.rows.map((r) => line(r)), line(pr.total, true)])];
+    })(),
     P(`ข้อมูล ณ วันที่ ${new Date().toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric" })}`, { size: 26 }),
   ];
   return download(doc(out), `บันทึกการใช้งบประมาณ_ปีงบ${fy}.docx`, PSK);
 }
 
 // ข้อมูลกลางของแบบบันทึกงบประมาณ สำหรับ Excel / PDF
-function budgetModel({ fy, rows, groups }) {
+function budgetModel({ fy, rows, groups, plan }) {
   const NCOL = 2 + BUDGET_CATEGORIES.length + FUND_TYPES.length + 1;
   const fundHead = (f) => (f === "รายได้สถานศึกษา" ? "รายได้\nสถานศึกษา" : f === "รายได้เหลือจ่าย" ? "รายได้\nเหลือจ่าย" : f);
   // body: { kind: "project"|"activity"|"item"|"empty", cells }
@@ -403,7 +418,7 @@ function budgetModel({ fy, rows, groups }) {
   const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
   const sumFund = FUND_TYPES.map((f) => rows.filter((r) => r.fundType === f).reduce((s, r) => s + Number(r.amount || 0), 0));
   return {
-    NCOL, fundHead, body, total, sumFund,
+    NCOL, fundHead, body, total, sumFund, plan: planRows(plan), planTitle: `สรุปงบประมาณที่ได้รับ ปีงบประมาณ ${fy}`,
     widths: [5, 31, ...BUDGET_CATEGORIES.map(() => 6), ...FUND_TYPES.map(() => 9), 10],
     title: `บันทึกการใช้งบประมาณ ${CONFIG.budgetUnitName} ปีงบประมาณ ${fy}`,
     sub: `${CONFIG.schoolName} (${fiscalLabel(fy)})`,
@@ -469,6 +484,16 @@ export async function exportBudgetExcel(args) {
   tr.getCell(1).alignment = { horizontal: "center" };
   ws.addRow([]);
   line(m.summary, { bold: true });
+  if (m.plan) {
+    ws.addRow([]);
+    line(m.planTitle, { bold: true });
+    const ph = ws.addRow(["ที่", "กิจกรรม", "งบตั้งไว้", "งบใช้ไป", "งบคงเหลือ"]);
+    for (let i = 1; i <= 5; i++) { const c = ph.getCell(i); c.font = F({ bold: true }); c.fill = fill("EDEDED"); c.border = border; c.alignment = { horizontal: "center", vertical: "middle" }; }
+    for (const [k, r] of [...m.plan.rows.map((r) => [0, r]), [1, m.plan.total]]) {
+      const x = ws.addRow(r);
+      for (let i = 1; i <= 5; i++) { const c = x.getCell(i); c.border = border; c.font = F({ bold: !!k }); if (i >= 3) { c.numFmt = moneyFmt; c.alignment = { horizontal: "right" }; } else c.alignment = { horizontal: i === 1 ? "center" : "left", vertical: "top", wrapText: true }; }
+    }
+  }
   line(m.asOf, { size: 14 });
   ws.views = [{ state: "frozen", ySplit: b }];
   const buf = await wb.xlsx.writeBuffer();
@@ -511,6 +536,13 @@ export async function exportBudgetPdf(args) {
       { table: { headerRows: 2, widths: m.widths.map((w) => `${w}%`), dontBreakRows: true, body: [...head, ...body, foot] },
         layout: { hLineColor: () => "#999", vLineColor: () => "#999", hLineWidth: () => 0.5, vLineWidth: () => 0.5, paddingTop: () => 1, paddingBottom: () => 1 } },
       { text: m.summary, bold: true, margin: [0, 10, 0, 0] },
+      ...(m.plan ? [
+        { text: m.planTitle, bold: true, margin: [0, 12, 0, 4] },
+        { table: { headerRows: 1, widths: ["6%", "52%", "14%", "14%", "14%"], dontBreakRows: true,
+          body: [["ที่", "กิจกรรม", "งบตั้งไว้", "งบใช้ไป", "งบคงเหลือ"].map((t) => HC(t)),
+            ...[...m.plan.rows, m.plan.total].map((r, k, arr) => r.map((v, i) => C(i >= 2 ? money(v) : v, { alignment: i === 1 ? "left" : i === 0 ? "center" : "right", bold: k === arr.length - 1 })))] },
+          layout: { hLineColor: () => "#999", vLineColor: () => "#999", hLineWidth: () => 0.5, vLineWidth: () => 0.5, paddingTop: () => 1, paddingBottom: () => 1 } },
+      ] : []),
       { text: m.asOf, fontSize: 13 },
     ],
     footer: (p, n) => ({ text: `หน้า ${p} / ${n}`, alignment: "right", fontSize: 12, margin: [0, 10, 40, 0] }),

@@ -97,7 +97,7 @@ export async function eventsPage(el, { fail }) {
   const t = today();
   if (!evState.month) { evState.month = t.slice(0, 7); evState.sel = t; }
   el.innerHTML = `<div class="wrap"><div class="page-head"><h1>ปฏิทินงาน</h1>
-      <p>งานและการใช้ห้องจากปฏิทินของงานโสตฯ อัปเดตอัตโนมัติทุก 15 นาที <span class="clip" id="ev-sync"></span></p></div></div>
+      <p>งานและการใช้ห้องจากปฏิทินของงานโสตฯ <span class="clip" id="ev-sync"></span></p></div></div>
     <section class="band"><div class="wrap" style="padding-top:24px;padding-bottom:56px">
       <div class="home-grid"><div class="card" id="ev-cal"></div><div class="card" id="ev-day"></div></div>
     </div></section>`;

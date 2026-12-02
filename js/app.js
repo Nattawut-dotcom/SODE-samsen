@@ -1410,15 +1410,18 @@ async function budget(el) {
   const nowFy = fiscalYearOf(today());
   async function draw() {
     const fy = budState.fy;
-    const rows = (await store.query("budget", { eq: ["fiscalYear", fy] })).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    const [rows0, plan] = await Promise.all([store.query("budget", { eq: ["fiscalYear", fy] }), loadPlan(fy)]);
+    const rows = rows0.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    const ps = planSummary(plan, rows);
     const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
     const sum = (key, list) => new Map(list.map((k) => [k, rows.filter((r) => r[key] === k).reduce((s, r) => s + Number(r.amount || 0), 0)]).filter((x) => x[1] > 0));
-    const groups = groupBudget(rows);
+    const groups = groupBudget(rows, plan);
     let n = 0;
     host.innerHTML = `
       <div class="toolbar"><label class="clip">ปีงบประมาณ <select class="inp sm" id="b-fy">${Array.from({ length: 6 }, (_, i) => nowFy + 1 - i).map((y) => `<option${y === fy ? " selected" : ""}>${y}</option>`).join("")}</select></label>
         <span class="clip">${fiscalLabel(fy)}</span><span class="spacer"></span>
         <div class="export-btns"><span class="clip">ดาวน์โหลดแบบบันทึก</span><button class="btn sm" data-bexp="word">Word</button><button class="btn sm" data-bexp="excel">Excel</button><button class="btn sm" data-bexp="pdf">PDF</button></div><button class="btn" id="b-add">เพิ่มรายการ</button></div>
+      ${planCard(ps, fy)}
       <div class="kpis">
         <div class="kpi" style="grid-column:span 2"><div class="k">ยอดใช้จ่ายรวม ปีงบประมาณ ${fy}</div><div class="v">${money(total)}<small>บาท</small></div><div class="n">${rows.length} รายการ · หลักฐานแนบ ${rows.reduce((s, r) => s + (r.files?.length || 0), 0)} ไฟล์</div></div>
         ${FUND_TYPES.map((f) => `<div class="kpi"><div class="k">${f}</div><div class="v" style="font-size:22px;margin-top:10px">${money(sum("fundType", FUND_TYPES).get(f) || 0)}</div></div>`).join("")}
@@ -1435,14 +1438,15 @@ async function budget(el) {
         <tr class="total"><td colspan="4">รวมทั้งสิ้น</td><td class="num">${money(total)}</td><td colspan="2"></td></tr></tbody></table></div>`
         : `<div class="empty">ยังไม่มีรายการในปีงบประมาณ ${fy}</div>`}`;
     $("#b-fy", host).onchange = (e) => { budState.fy = +e.target.value; draw().catch(fail); };
-    $("#b-add", host).onclick = () => budgetForm(null, fy, rows, () => draw().catch(fail));
+    $("#b-add", host).onclick = () => budgetForm(null, fy, rows, () => draw().catch(fail), plan);
+    $("#b-plan", host).onclick = () => planForm(plan, fy, rows, () => draw().catch(fail));
     const bexp = { word: exportBudgetReport, excel: exportBudgetExcel, pdf: exportBudgetPdf };
     $$("[data-bexp]", host).forEach((b) => (b.onclick = async () => {
       b.disabled = true; const t = b.textContent; b.textContent = "กำลังสร้าง…";
-      try { await bexp[b.dataset.bexp]({ fy, rows, groups }); toast(`ดาวน์โหลดแบบบันทึก ${t} แล้ว`); }
+      try { await bexp[b.dataset.bexp]({ fy, rows, groups, plan: ps }); toast(`ดาวน์โหลดแบบบันทึก ${t} แล้ว`); }
       catch (e) { fail(e); } finally { b.disabled = false; b.textContent = t; }
     }));
-    $$("tr[data-id]", host).forEach((tr) => ($("[data-edit]", tr).onclick = () => budgetForm(rows.find((r) => r.id === tr.dataset.id), fy, rows, () => draw().catch(fail))));
+    $$("tr[data-id]", host).forEach((tr) => ($("[data-edit]", tr).onclick = () => budgetForm(rows.find((r) => r.id === tr.dataset.id), fy, rows, () => draw().catch(fail), plan)));
   }
   await draw();
 }
@@ -1452,9 +1456,9 @@ function barListMoney(map) {
   const max = e[0][1];
   return `<div class="bars">${e.map(([k, v]) => `<div class="bar-row" style="grid-template-columns:minmax(90px,38%) 1fr 104px" data-tip="<b>${esc(k)}</b><br>${money(v)} บาท"><span class="lb">${esc(k)}</span><span class="track"><span class="fill" style="width:${(v / max) * 100}%"></span></span><span class="val">${money(v)}</span></div>`).join("")}</div>`;
 }
-export function groupBudget(rows) {
-  const order = BUDGET_PROJECTS.map((p) => p.project);
-  const actOrder = BUDGET_PROJECTS.flatMap((p) => p.activities);
+export function groupBudget(rows, plan) {
+  const order = plan ? plan.projects.map((p) => p.name) : BUDGET_PROJECTS.map((p) => p.project);
+  const actOrder = plan ? plan.projects.flatMap((p) => p.activities.map((a) => a.name)) : BUDGET_PROJECTS.flatMap((p) => p.activities);
   const idx = (arr, v) => (arr.indexOf(v) < 0 ? 999 : arr.indexOf(v));
   const g = new Map();
   for (const r of rows) {
@@ -1467,13 +1471,123 @@ export function groupBudget(rows) {
     .map(([project, m]) => ({ project, acts: [...m.entries()].sort((x, y) => idx(actOrder, x[0]) - idx(actOrder, y[0])).map(([activity, items]) => ({ activity, items })) }));
 }
 
-function budgetForm(rec, fy, all, done) {
+// ---------- งบประมาณที่ได้รับ (ตั้งไว้) ต่อปีงบประมาณ: budgetPlans/{ปี} ----------
+const planFromDefaults = (fy) => ({ fiscalYear: fy, isDefault: true,
+  projects: BUDGET_PROJECTS.map((p) => ({ name: p.project, activities: p.activities.map((a) => ({ name: a, allocated: 0 })) })) });
+async function loadPlan(fy) {
+  const p = await store.get("budgetPlans", String(fy)).catch(() => null);
+  if (p && Array.isArray(p.projects)) return { ...p, fiscalYear: fy };
+  // ยังไม่ได้ตั้ง: ใช้ชื่อโครงการ/กิจกรรมของปีก่อน (งบเป็น 0)
+  const prev = await store.get("budgetPlans", String(fy - 1)).catch(() => null);
+  if (prev && Array.isArray(prev.projects)) return { fiscalYear: fy, isDefault: true,
+    projects: prev.projects.map((x) => ({ name: x.name, activities: (x.activities || []).map((a) => ({ name: a.name, allocated: 0 })) })) };
+  return planFromDefaults(fy);
+}
+// งบตั้งไว้ / ใช้ไป / คงเหลือ ต่อกิจกรรม (ใช้ไป = รายการในเว็บที่ระบุกิจกรรมนั้น)
+export function planSummary(plan, rows) {
+  const usedBy = new Map();
+  rows.forEach((r) => usedBy.set(r.activity || "", (usedBy.get(r.activity || "") || 0) + Number(r.amount || 0)));
+  const inPlan = new Set();
+  const projects = plan.projects.map((p) => ({ name: p.name, activities: p.activities.map((a) => {
+    inPlan.add(a.name);
+    const allocated = Number(a.allocated || 0), used = usedBy.get(a.name) || 0;
+    return { name: a.name, allocated, used, remain: allocated - used };
+  }) }));
+  const outside = [...usedBy.entries()].filter(([k]) => !inPlan.has(k)).map(([name, used]) => ({ name: name || "ไม่ระบุกิจกรรม", allocated: 0, used, remain: -used }));
+  const all = [...projects.flatMap((p) => p.activities), ...outside];
+  const sum = (k) => all.reduce((s, a) => s + a[k], 0);
+  return { fy: plan.fiscalYear, isDefault: !!plan.isDefault, projects, outside, allocated: sum("allocated"), used: sum("used"), remain: sum("allocated") - sum("used") };
+}
+function planCard(ps, fy) {
+  let n = 0;
+  const bar = (a) => { const pct = a.allocated ? Math.min(100, (a.used / a.allocated) * 100) : a.used ? 100 : 0;
+    return `<div class="pbar${a.remain < 0 ? " over" : ""}" title="ใช้ไป ${pct.toFixed(1)}%"><span style="width:${pct}%"></span></div>`; };
+  const line = (a, proj) => `<tr><td>${++n}</td><td><b>${esc(a.name)}</b>${proj ? `<div class="muted">${esc(proj)}</div>` : ""}${bar(a)}</td>
+    <td class="num">${money(a.allocated)}</td><td class="num">${money(a.used)}</td><td class="num${a.remain < 0 ? " neg" : " pos"}">${money(a.remain)}</td></tr>`;
+  const empty = ps.isDefault && !ps.allocated;
+  return `<div class="card plan-card" style="margin-bottom:16px"><div class="cal-head"><div><h2>งบประมาณที่ได้รับ ปีงบประมาณ ${fy}</h2>
+      <p class="sub" style="margin:2px 0 0">${empty ? `ยังไม่ได้ตั้งงบประมาณของปีนี้ — กด “ตั้งงบ / แก้ไขชื่อ” เพื่อกรอกงบที่ได้รับของแต่ละกิจกรรม` : `งบตั้งไว้ ${money(ps.allocated)} · ใช้ไป ${money(ps.used)} · คงเหลือ ${money(ps.remain)} บาท`}</p></div>
+      <button class="btn ghost sm" id="b-plan">ตั้งงบ / แก้ไขชื่อ</button></div>
+    <div class="table-wrap flat"><table class="t"><thead><tr><th>ที่</th><th>ชื่อกิจกรรม</th><th class="num">งบตั้งไว้</th><th class="num">งบใช้ไป</th><th class="num">งบคงเหลือ</th></tr></thead><tbody>
+      ${ps.projects.flatMap((p) => p.activities.map((a) => line(a, p.name))).join("")}
+      ${ps.outside.length ? `<tr class="subgroup"><td colspan="5">รายการที่ไม่อยู่ในกิจกรรมของปีนี้</td></tr>${ps.outside.map((a) => line(a)).join("")}` : ""}
+      <tr class="total"><td colspan="2">รวม</td><td class="num">${money(ps.allocated)}</td><td class="num">${money(ps.used)}</td><td class="num">${money(ps.remain)}</td></tr>
+    </tbody></table></div></div>`;
+}
+// ตั้งงบ + แก้ไขชื่อโครงการ/กิจกรรม ของปีงบประมาณ
+function planForm(plan, fy, rows, done) {
+  // orig = ชื่อเดิม ไว้ใช้เปลี่ยนชื่อในรายการใช้จ่ายของปีนี้ตาม
+  const P = plan.projects.map((p) => ({ name: p.name, orig: plan.isDefault ? null : p.name,
+    acts: p.activities.map((a) => ({ name: a.name, orig: plan.isDefault ? null : a.name, allocated: a.allocated ? String(a.allocated) : "" })) }));
+  // ปีที่ยังไม่ได้ตั้ง แต่มีรายการใช้จ่ายที่ใช้ชื่อเดียวกันอยู่แล้ว ก็ถือเป็นชื่อเดิมด้วย
+  if (plan.isDefault) P.forEach((p) => { if (rows.some((r) => r.project === p.name)) p.orig = p.name; p.acts.forEach((a) => { if (rows.some((r) => r.activity === a.name)) a.orig = a.name; }); });
+  const m = openModal(`ตั้งงบประมาณ ปีงบประมาณ ${fy}`, `<form class="form plan-form" id="pf" novalidate>
+      <p class="full muted-p" style="margin:0">กรอกงบที่ได้รับของแต่ละกิจกรรม และแก้ชื่อโครงการ/กิจกรรมให้ตรงกับปีนี้ได้ — ถ้าแก้ชื่อ รายการใช้จ่ายของปี ${fy} ที่ใช้ชื่อเดิมจะเปลี่ยนตามให้อัตโนมัติ</p>
+      <div class="full" id="pf-list"></div>
+      <div class="full"><button type="button" class="btn ghost sm" data-addp>＋ เพิ่มโครงการ</button></div>
+      <div class="full plan-total" id="pf-total"></div>
+      <div class="full form-actions"><button type="button" class="btn ghost" data-x>ยกเลิก</button><button class="btn" type="submit">บันทึก</button></div></form>`);
+  const f = $("#pf", m.el), list = $("#pf-list", m.el);
+  const read = () => $$(".pf-proj", list).forEach((el, i) => {
+    P[i].name = $("[data-pn]", el).value;
+    $$(".pf-act", el).forEach((ae, j) => { P[i].acts[j].name = $("[data-an]", ae).value; P[i].acts[j].allocated = $("[data-aa]", ae).value; });
+  });
+  const total = () => { const t = P.reduce((s, p) => s + p.acts.reduce((x, a) => x + (Number(a.allocated) || 0), 0), 0); $("#pf-total", m.el).innerHTML = `รวมงบที่ตั้งไว้ <b>${money(t)}</b> บาท`; };
+  const paint = () => {
+    list.innerHTML = P.map((p, i) => `<div class="pf-proj"><div class="pf-row"><label class="f" style="flex:1"><span>โครงการที่ ${i + 1}</span><input class="inp" data-pn value="${esc(p.name)}" placeholder="ชื่อโครงการ" maxlength="200"></label>
+        <button type="button" class="icon-btn" data-delp="${i}" aria-label="ลบโครงการ" title="ลบโครงการ">✕</button></div>
+      ${p.acts.map((a, j) => `<div class="pf-act"><label class="f" style="flex:1"><span>กิจกรรม</span><input class="inp" data-an value="${esc(a.name)}" placeholder="ชื่อกิจกรรม" maxlength="200"></label>
+        <label class="f pf-amt"><span>งบตั้งไว้ (บาท)</span><input class="inp" data-aa type="number" step="0.01" min="0" inputmode="decimal" value="${esc(a.allocated)}" placeholder="0.00"></label>
+        <button type="button" class="icon-btn" data-dela="${i}-${j}" aria-label="ลบกิจกรรม" title="ลบกิจกรรม">✕</button></div>`).join("")}
+      <button type="button" class="linkbtn" data-adda="${i}">＋ เพิ่มกิจกรรม</button></div>`).join("");
+    $$("[data-delp]", list).forEach((b) => (b.onclick = () => { read(); const i = +b.dataset.delp; if (P[i].acts.length && !confirm(`ลบโครงการ “${P[i].name}” และกิจกรรมทั้งหมดในโครงการนี้?`)) return; P.splice(i, 1); paint(); }));
+    $$("[data-dela]", list).forEach((b) => (b.onclick = () => { read(); const [i, j] = b.dataset.dela.split("-").map(Number); P[i].acts.splice(j, 1); paint(); }));
+    $$("[data-adda]", list).forEach((b) => (b.onclick = () => { read(); P[+b.dataset.adda].acts.push({ name: "", orig: null, allocated: "" }); paint(); $$(".pf-proj", list)[+b.dataset.adda].querySelectorAll("[data-an]").forEach((x, k, arr) => k === arr.length - 1 && x.focus()); }));
+    $$("input", list).forEach((x) => (x.oninput = () => { read(); total(); }));
+    total();
+  };
+  paint();
+  $("[data-addp]", m.el).onclick = () => { read(); P.push({ name: "", orig: null, acts: [{ name: "", orig: null, allocated: "" }] }); paint(); };
+  $("[data-x]", m.el).onclick = m.dismiss;
+  f.onsubmit = async (e) => {
+    e.preventDefault(); read();
+    const clean = P.map((p) => ({ ...p, name: p.name.trim(), acts: p.acts.map((a) => ({ ...a, name: a.name.trim() })).filter((a) => a.name || Number(a.allocated)) }));
+    if (clean.some((p) => !p.name)) return toast("กรุณากรอกชื่อโครงการให้ครบ", true);
+    if (clean.some((p) => p.acts.some((a) => !a.name))) return toast("กรุณากรอกชื่อกิจกรรมให้ครบ", true);
+    const names = clean.flatMap((p) => p.acts.map((a) => a.name));
+    const dup = names.find((x, i) => names.indexOf(x) !== i);
+    if (dup) return toast(`ชื่อกิจกรรมซ้ำกัน: “${dup}”`, true);
+    // เปลี่ยนชื่อในรายการใช้จ่ายของปีนี้ตาม
+    const actMap = new Map(), projMap = new Map();
+    clean.forEach((p) => { if (p.orig) projMap.set(p.orig, p.name); p.acts.forEach((a) => { if (a.orig) actMap.set(a.orig, { act: a.name, proj: p.name }); }); });
+    const patches = rows.map((r) => {
+      const x = actMap.get(r.activity);
+      const act = x ? x.act : r.activity, proj = x ? x.proj : projMap.get(r.project) || r.project;
+      return act !== r.activity || proj !== r.project ? { id: r.id, activity: act, project: proj } : null;
+    }).filter(Boolean);
+    const lostActs = plan.isDefault ? [] : plan.projects.flatMap((p) => p.activities.map((a) => a.name)).filter((a) => !actMap.has(a) && rows.some((r) => r.activity === a));
+    if (patches.length && !confirm(`จะเปลี่ยนชื่อโครงการ/กิจกรรมในรายการใช้จ่ายของปี ${fy} ที่ใช้ชื่อเดิม ${patches.length} รายการ ให้เป็นชื่อใหม่ด้วย ดำเนินการต่อ?`)) return;
+    if (lostActs.length && !confirm(`กิจกรรมที่ลบออก ยังมีรายการใช้จ่ายอยู่:\n${lostActs.join("\n")}\n\nรายการเหล่านั้นจะแสดงในหัวข้อ “ไม่อยู่ในกิจกรรมของปีนี้” ดำเนินการต่อ?`)) return;
+    const btn = $("button[type=submit]", f);
+    btn.disabled = true;
+    try {
+      await store.set("budgetPlans", String(fy), { fiscalYear: fy, updatedAt: Date.now(), updatedBy: state.user.uid,
+        projects: clean.map((p) => ({ name: p.name, activities: p.acts.map((a) => ({ name: a.name, allocated: Math.round((Number(a.allocated) || 0) * 100) / 100 })) })) });
+      for (const x of patches) await store.update("budget", x.id, { activity: x.activity, project: x.project, updatedAt: Date.now() });
+      m.close(); toast(patches.length ? `บันทึกแล้ว · เปลี่ยนชื่อในรายการใช้จ่าย ${patches.length} รายการ` : "บันทึกงบประมาณแล้ว"); done();
+    } catch (err) { btn.disabled = false; fail(err); }
+  };
+}
+
+function budgetForm(rec, fy, all, done, plan) {
   const isNew = !rec;
   const [fa, fb] = fiscalRange(fy);
   const t = today();
   const r = rec || { date: t >= fa && t <= fb ? t : fa, project: "", activity: "", item: "", category: "", fundType: "", amount: "", recorder: state.user.name, note: "", files: [] };
-  const projects = [...new Set([...BUDGET_PROJECTS.map((p) => p.project), ...all.map((x) => x.project)])].filter(Boolean);
-  const acts = [...new Set([...BUDGET_PROJECTS.flatMap((p) => p.activities), ...all.map((x) => x.activity)])].filter(Boolean);
+  const pl = plan || planFromDefaults(fy);
+  const projects = [...new Set([...pl.projects.map((p) => p.name), ...all.map((x) => x.project)])].filter(Boolean);
+  const acts = [...new Set([...pl.projects.flatMap((p) => p.activities.map((a) => a.name)), ...all.map((x) => x.activity)])].filter(Boolean);
+  const projOfAct = new Map(pl.projects.flatMap((p) => p.activities.map((a) => [a.name, p.name])));
   let files = [...(r.files || [])];
   const added = [], removed = [];
   const m = openModal(isNew ? "เพิ่มรายการใช้งบประมาณ" : "รายการใช้งบประมาณ", `<form class="form" id="bf" novalidate>
@@ -1494,6 +1608,8 @@ function budgetForm(rec, fy, all, done) {
   const f = $("#bf", m.el), fl = $("#bf-files", m.el);
   const showFy = () => { const d = f.elements.date.value; $("#bf-fy", m.el).textContent = d ? `รายการนี้จะถูกบันทึกในปีงบประมาณ ${fiscalYearOf(d)} (${fiscalLabel(fiscalYearOf(d))})` : ""; };
   showFy(); f.elements.date.onchange = showFy;
+  // เลือกกิจกรรมแล้วเติมชื่อโครงการให้อัตโนมัติ
+  f.elements.activity.onchange = () => { const p = projOfAct.get(f.elements.activity.value.trim()); if (p) f.elements.project.value = p; };
   const drawFiles = () => {
     fl.innerHTML = files.map((x, i) => `<div class="file"><span>📎</span><span class="nm">${esc(x.name)}</span><span class="sz">${fmtSize(x.size)}</span><button type="button" class="linkbtn" data-open="${i}">เปิด</button><button type="button" class="linkbtn" data-rm="${i}" style="color:var(--red)">ลบ</button></div>`).join("");
     $$("[data-open]", fl).forEach((b) => (b.onclick = () => openFile(files[+b.dataset.open])));
