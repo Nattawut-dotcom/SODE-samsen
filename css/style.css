@@ -750,3 +750,18 @@ label.f small, legend small { color: var(--ink-3); }
 .mail-note b { color: #3a2d00; }
 .mail-note.compact { font-size: 13.5px; padding: 10px 12px; }
 .mail-note.compact .mn-ic { font-size: 17px; }
+
+/* งบประมาณที่ได้รับ (ตั้งไว้ / ใช้ไป / คงเหลือ) */
+.plan-card .t td.neg { color: var(--red); font-weight: 600; }
+.plan-card .t td.pos { color: #14602b; }
+.pbar { height: 5px; border-radius: 3px; background: var(--bg-soft, #f0f0f3); margin-top: 6px; max-width: 320px; overflow: hidden; }
+.pbar span { display: block; height: 100%; background: var(--blue); border-radius: 3px; }
+.pbar.over span { background: var(--red); }
+.plan-form .pf-proj { border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; background: #fafafc; }
+.plan-form .pf-row, .plan-form .pf-act { display: flex; gap: 10px; align-items: flex-end; }
+.plan-form .pf-act { margin: 10px 0 0 18px; }
+.plan-form .pf-amt { width: 160px; flex: none; }
+.plan-form .pf-proj > .linkbtn { margin: 10px 0 0 18px; }
+.plan-form .icon-btn { flex: none; margin-bottom: 4px; }
+.plan-total { font-size: 15px; text-align: right; }
+@media (max-width: 600px) { .plan-form .pf-act { flex-wrap: wrap; margin-left: 8px; } .plan-form .pf-amt { width: calc(100% - 50px); } }
