@@ -765,3 +765,30 @@ label.f small, legend small { color: var(--ink-3); }
 .plan-form .icon-btn { flex: none; margin-bottom: 4px; }
 .plan-total { font-size: 15px; text-align: right; }
 @media (max-width: 600px) { .plan-form .pf-act { flex-wrap: wrap; margin-left: 8px; } .plan-form .pf-amt { width: calc(100% - 50px); } }
+
+/* กราฟแท่งงบประมาณ (ใช้ไป / คงเหลือ) */
+.bchart { margin: 16px 0 18px; display: grid; gap: 10px; }
+.bchart-row { display: grid; grid-template-columns: minmax(120px, 34%) 1fr 132px; gap: 14px; align-items: center; cursor: default; }
+.bchart-row .bc-lb { font-size: 13.5px; color: var(--ink); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bchart-row .bc-track { display: flex; gap: 2px; height: 14px; }
+.bchart-row.total .bc-lb { font-weight: 600; }
+.bchart-row.total .bc-track { height: 20px; }
+.bseg { display: block; height: 100%; min-width: 2px; }
+.bseg:first-child { border-radius: 4px 0 0 4px; }
+.bseg:last-child { border-radius: 0 4px 4px 0; }
+.bseg:only-child { border-radius: 4px; }
+.bseg.used { background: #0071e3; }
+.bseg.rest { background: #bcd7f7; }
+.bseg.over { background: #d93025; }
+.bchart-row .bc-val { font-size: 13px; color: var(--ink-2); display: grid; line-height: 1.25; text-align: right; font-variant-numeric: tabular-nums; }
+.bchart-row .bc-val b { color: var(--ink); font-size: 14px; }
+.bchart-row .bc-val small { color: var(--ink-3); font-size: 12px; }
+.bchart-row:hover .bc-track { filter: brightness(0.95); }
+.bchart-sep { height: 1px; background: var(--line-soft); margin: 2px 0; }
+.bc-legend { margin-top: 4px; }
+.bc-legend i.lg-used { background: #0071e3; } .bc-legend i.lg-rest { background: #bcd7f7; } .bc-legend i.lg-over { background: #d93025; }
+@media (max-width: 600px) {
+  .bchart-row { grid-template-columns: 1fr auto; gap: 4px 10px; }
+  .bchart-row .bc-lb { grid-column: 1 / -1; }
+  .bchart-row .bc-track { grid-column: 1; }
+}
