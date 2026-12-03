@@ -59,6 +59,9 @@ function openModal(title, html) {
   m.dismiss = dismiss;
   return m;
 }
+// เงื่อนไขความรับผิดชอบ (ตามที่ผู้บริหารกำหนด) — ผู้ยืมต้องติ๊กยอมรับก่อนส่งคำขอ
+const LIABILITY_TEXT = "ในกรณีที่เกิดความเสียหายหรือสูญหายของอุปกรณ์ ผู้ลงชื่อยืมจะต้องรับผิดชอบและชดใช้ตามสภาพจริง โดยไม่มีข้อแม้ใด ๆ ทั้งสิ้น";
+
 // แจ้งผู้ยืมว่าจะได้อีเมลแจ้งผล และอาจอยู่ในจดหมายขยะ
 function mailNote(u, compact) {
   const to = u && u.email && !isUsernameEmail(u.email) ? `<b>${esc(u.email)}</b>` : "อีเมลของคุณ";
@@ -777,6 +780,9 @@ async function borrow(el, params) {
       <label class="f"><span>เบอร์โทรศัพท์ *</span><input class="inp" name="phone" required inputmode="tel" maxlength="20" value="${esc(u.phone)}" placeholder="08x-xxx-xxxx"></label>
       <label class="f"><span>ใช้สำหรับ *</span><select class="inp" name="purpose" required>${opts(PURPOSES, "", "เลือกวัตถุประสงค์")}</select></label>
       <label class="f full"><span>รายละเอียดเพิ่มเติม</span><textarea class="inp" name="note" rows="3" maxlength="600" placeholder="เช่น ใช้ถ่ายงานกีฬาสี"></textarea></label>
+      <div class="full liability"><div class="lb-head"><span aria-hidden="true">⚠️</span> เงื่อนไขการยืมอุปกรณ์ของทางราชการ</div>
+        <p>${LIABILITY_TEXT}</p>
+        <label class="lb-check"><input type="checkbox" name="agree" required> <span>${staff ? "แจ้งเงื่อนไขนี้ให้ผู้ยืมทราบแล้ว และผู้ยืมยอมรับ" : "ข้าพเจ้าได้อ่านและยอมรับเงื่อนไขข้างต้น"}</span></label></div>
       ${staff ? "" : `<div class="full">${mailNote(u)}</div>`}
       <div class="full form-actions"><a class="btn ghost" href="#/items">ยกเลิก</a><button class="btn" type="submit">${staff ? "บันทึกการยืม" : "ส่งคำขอยืม"}</button></div>
     </form></div></div>`;
@@ -913,6 +919,7 @@ async function borrow(el, params) {
     if (timeError(a, b, f)) return toast(timeError(a, b, f), true);
     const chosen = [...sel].filter(([, s]) => s.qty > 0);
     if (!chosen.length) return toast("กรุณาเลือกอุปกรณ์อย่างน้อย 1 รายการ", true);
+    if (!f.elements.agree.checked) { f.elements.agree.closest(".liability").scrollIntoView({ behavior: "smooth", block: "center" }); return toast("กรุณาอ่านและติ๊กยอมรับเงื่อนไขการยืมก่อนส่งคำขอ", true); }
     for (const [k, label] of [["battery", "แบตเตอรี่"], ["memory", "การ์ดหน่วยความจำ"]]) {
       if (!kitOn[k] || !kitEl.innerHTML) continue;
       const picked = ofKind(k).some((it) => sel.get(it.id)?.qty);
@@ -943,7 +950,7 @@ async function borrow(el, params) {
         items: lineItems, itemIds: lineItems.map((x) => x.itemId),
         extras: kitEl.innerHTML ? Object.fromEntries(["battery", "memory"].filter((k) => kitOn[k] && !ofKind(k).length && extras[k].trim()).map((k) => [k, extras[k].trim()])) : {},
         borrowDate: a, dueDate: b, pickupTime: v.pickupTime, returnTime: v.returnTime, purpose: v.purpose, note: v.note.trim(),
-        status: staff ? "approved" : "pending", reason: "", createdAt: Date.now(), ...(staff ? { approvedBy: u.name, onBehalf: true } : {}),
+        status: staff ? "approved" : "pending", reason: "", createdAt: Date.now(), agreedTerms: true, agreedAt: Date.now(), ...(staff ? { approvedBy: u.name, onBehalf: true } : {}),
       };
       const id = await store.add("loans", loan);
       await store.set("loanContacts", id, { uid: u.uid, phone: v.phone.trim(), date: a });
@@ -1012,7 +1019,8 @@ async function showLoan(l, onChange) {
       <dt>มารับของ</dt><dd>${thDateLong(l.borrowDate)}${l.pickupTime ? ` · <b>${esc(l.pickupTime)} น.</b>` : ""}</dd><dt>กำหนดคืน</dt><dd>${thDateLong(l.dueDate)}${l.returnTime ? ` · <b>${esc(l.returnTime)} น.</b>` : ""}${isOverdue(l) ? ` <b style="color:var(--red)">(เกิน ${daysBetween(l.dueDate, today())} วัน)</b>` : ""}</dd>
       ${l.status === "returned" ? `<dt>คืนเมื่อ</dt><dd>${thDateLong(l.returnedDate)}${l.returnNote ? `<div class="muted">${esc(l.returnNote)}</div>` : ""}</dd>` : ""}
       <dt>ใช้สำหรับ</dt><dd>${esc(l.purpose) || "–"}</dd><dt>รายละเอียด</dt><dd>${esc(l.note) || "–"}</dd>
-      ${l.approvedBy ? `<dt>ผู้อนุมัติ</dt><dd>${esc(l.approvedBy)}</dd>` : ""}</dl>
+      ${l.approvedBy ? `<dt>ผู้อนุมัติ</dt><dd>${esc(l.approvedBy)}</dd>` : ""}
+      ${l.agreedAt ? `<dt>เงื่อนไข</dt><dd>ยอมรับเงื่อนไขความรับผิดชอบ${l.onBehalf ? " (พนักงานโสตบันทึกแทน)" : ""} เมื่อ ${thDate(ymd(new Date(l.agreedAt)))} ${new Date(l.agreedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })} น.</dd>` : ""}</dl>
     ${l.editedBy ? `<p class="muted-p" style="margin-top:8px">แก้ไขล่าสุดโดย ${esc(l.editedBy)}</p>` : ""}
     ${isStaff() ? `<div class="form-actions" style="margin-top:20px"><button class="btn danger sm" data-del style="margin-right:auto">ลบรายการ</button>${ACTIVE.includes(l.status) ? `<button class="btn ghost sm" data-edit>แก้ไข</button>` : ""}${loanActions(l)}</div>` : ""}`);
   $$("[data-act]", m.el).forEach((b) => (b.onclick = async () => { if (await loanAction(l, b.dataset.act)) { m.close(); onChange?.(); } }));
