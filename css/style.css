@@ -786,3 +786,10 @@ label.f small, legend small { color: var(--ink-3); }
 .bc-key .am { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; text-align: right; }
 .bc-key .am small { color: var(--ink-3); font-weight: 400; font-size: 12px; }
 @media (max-width: 600px) { .bc-key { grid-template-columns: 12px 1fr; } .bc-key .am { grid-column: 2; text-align: left; } }
+
+/* เงื่อนไขความรับผิดชอบในการยืม */
+.liability { border: 1px solid #f0c2c0; background: #fdf1f0; border-radius: 12px; padding: 14px 16px; color: #5c1a17; }
+.liability .lb-head { font-weight: 700; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.liability p { margin: 6px 0 10px; font-size: 14.5px; line-height: 1.6; }
+.liability .lb-check { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; font-size: 14.5px; cursor: pointer; color: var(--ink); background: #fff; border: 1px solid #f0c2c0; border-radius: 10px; padding: 10px 12px; }
+.liability .lb-check input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: #c9302c; }
